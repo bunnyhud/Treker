@@ -238,7 +238,7 @@ jobs:
           const config: CapacitorConfig = {
             appId: 'com.ashen.game',
             appName: 'Ashen',
-            webDir: 'dist',
+            webDir: '.vercel/output/static',
           };
           export default config;
           EOF
