@@ -28,14 +28,16 @@ jobs:
           cp -a "$source_dir"/. .
           test -d src
           test -d public/game
-      - name: Inspect extracted game entry points
+      - name: Inspect extracted game source
         run: |
-          echo '--- src/routes/index.tsx ---'
+          echo '--- src files ---'
+          find src -maxdepth 4 -type f | sort | head -250
+          echo '--- game assets ---'
+          find public/game -maxdepth 3 -type f | sort | head -250
+          echo '--- package scripts and dependencies ---'
+          node -e "const p=require('./package.json'); console.log(JSON.stringify({scripts:p.scripts,dependencies:p.dependencies,devDependencies:p.devDependencies},null,2))"
+          echo '--- route ---'
           cat src/routes/index.tsx
-          echo '--- src/game/world.ts exports ---'
-          grep -nE '^(export|import)|function |const [A-Z]' src/game/world.ts | head -100
-          echo '--- src/components ---'
-          find src/components -maxdepth 2 -type f -print
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
