@@ -38,6 +38,12 @@ jobs:
           node -e "const p=require('./package.json'); console.log(JSON.stringify({scripts:p.scripts,dependencies:p.dependencies,devDependencies:p.devDependencies},null,2))"
           echo '--- route ---'
           cat src/routes/index.tsx
+          echo '--- world module ---'
+          cat src/game/world.ts
+          echo '--- stylesheets ---'
+          find src -maxdepth 3 -type f \( -name '*.css' -o -name '*.scss' \) -print -exec sed -n '1,240p' {} \;
+          echo '--- README and game docs ---'
+          find . -maxdepth 3 -type f \( -iname '*ashen*' -o -iname '*game*' -o -name 'README.md' \) -not -path './node_modules/*' -print | head -80
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
