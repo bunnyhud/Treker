@@ -34,9 +34,8 @@ jobs:
           mkdir -p src/components
           cat > src/components/AshenGame.tsx <<'EOF'
           import { useEffect, useRef, useState, type CSSProperties } from "react";
-          import { MAPS, TILE, tileSolid, type MapDef, type Spawn } from "../game/world";
+          import { MAPS, tileSolid, type MapDef, type Spawn } from "../game/world";
 
-          type Point = { x: number; y: number };
           type Notice = { title: string; body: string } | null;
           const asset = (name: string) => `/game/${name}.png`;
 
@@ -46,7 +45,6 @@ jobs:
             const [notice, setNotice] = useState<Notice>(null);
             const [mapName, setMapName] = useState("Пепельная весь");
             const [inventory, setInventory] = useState(0);
-            const [paused, setPaused] = useState(false);
 
             useEffect(() => {
               const canvas = canvasRef.current;
@@ -62,7 +60,6 @@ jobs:
                 }
                 return images.get(name)!;
               };
-              let frame = 0;
               let raf = 0;
               let last = 0;
               const draw = (time: number) => {
@@ -114,7 +111,6 @@ jobs:
                 darkness.addColorStop(1,"rgba(4,5,8,0.68)");
                 ctx.fillStyle = darkness;
                 ctx.fillRect(0,0,width,height);
-                frame++;
                 if (time - last > 16) last = time;
                 raf = requestAnimationFrame(draw);
               };
