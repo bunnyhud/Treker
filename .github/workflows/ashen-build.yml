@@ -33,7 +33,7 @@ jobs:
         run: |
           mkdir -p src/components
           cat > src/components/AshenGame.tsx <<'EOF'
-          import { useEffect, useRef, useState } from "react";
+          import { useEffect, useRef, useState, type CSSProperties } from "react";
           import { MAPS, TILE, tileSolid, type MapDef, type Spawn } from "../game/world";
 
           type Point = { x: number; y: number };
@@ -126,7 +126,7 @@ jobs:
               };
               const keyUp = (e: KeyboardEvent) => state.held.delete(e.key.toLowerCase());
               const move = window.setInterval(() => {
-                if (paused || state.notice) return;
+                if (state.notice) return;
                 const keys = state.held;
                 let dx = 0, dy = 0;
                 if (keys.has("arrowup") || keys.has("w")) dy--;
@@ -149,7 +149,7 @@ jobs:
               window.addEventListener("blur", () => state.held.clear());
               raf = requestAnimationFrame(draw);
               return () => { cancelAnimationFrame(raf); clearInterval(move); window.removeEventListener("keydown",keyDown); window.removeEventListener("keyup",keyUp); };
-            }, [paused]);
+            }, []);
 
             const showNotice = (title: string, body: string) => {
               const value = {title,body};
@@ -203,7 +203,7 @@ jobs:
             );
           }
 
-          const control: React.CSSProperties = {width:48,height:48,borderRadius:12,border:"1px solid #a68a60",background:"#191a1bd9",color:"#f0d7a5",fontSize:19,touchAction:"none"};
+          const control: CSSProperties = {width:48,height:48,borderRadius:12,border:"1px solid #a68a60",background:"#191a1bd9",color:"#f0d7a5",fontSize:19,touchAction:"none"};
           EOF
       - name: Inspect extracted game source
         run: |
