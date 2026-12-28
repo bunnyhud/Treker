@@ -1,4 +1,4 @@
-name: Ashen web build
+name: Ashen Android build
 
 on:
   push:
@@ -16,32 +16,58 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Check imported source
-        id: source
+      - name: Extract uploaded project
         shell: bash
         run: |
-          if [ -f package.json ] && [ -d src ] && [ -d public/game ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Ashen source archive has not been imported yet; APK build is not available."
-          fi
+          test -f grok-workspace.zip
+          mkdir -p /tmp/ashen-source
+          unzip -q grok-workspace.zip -d /tmp/ashen-source
+          package_file="$(find /tmp/ashen-source -name package.json -not -path '*/node_modules/*' -print -quit)"
+          test -n "$package_file"
+          source_dir="$(dirname "$package_file")"
+          cp -a "$source_dir"/. .
+          test -d src
+          test -d public/game
       - name: Set up Node.js
-        if: steps.source.outputs.ready == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - name: Install dependencies
-        if: steps.source.outputs.ready == 'true'
-        run: npm ci
+      - name: Install project dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
       - name: Build web app
-        if: steps.source.outputs.ready == 'true'
         run: npm run build:dev
-      - name: Upload web build
-        if: steps.source.outputs.ready == 'true'
+      - name: Configure Capacitor Android
+        run: |
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+          cat > capacitor.config.ts <<'EOF'
+          import type { CapacitorConfig } from '@capacitor/cli';
+          const config: CapacitorConfig = {
+            appId: 'com.ashen.game',
+            appName: 'Ashen',
+            webDir: 'dist',
+          };
+          export default config;
+          EOF
+          npx cap add android
+          npx cap sync android
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ashen-web-dist
-          path: dist/
+          name: ashen-android-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
