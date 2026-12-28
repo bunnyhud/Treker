@@ -28,6 +28,183 @@ jobs:
           cp -a "$source_dir"/. .
           test -d src
           test -d public/game
+      - name: Restore missing Ashen game component
+        shell: bash
+        run: |
+          mkdir -p src/components
+          cat > src/components/AshenGame.tsx <<'EOF'
+          import { useEffect, useRef, useState } from "react";
+          import { MAPS, TILE, tileSolid, type MapDef, type Spawn } from "../game/world";
+
+          type Point = { x: number; y: number };
+          type Notice = { title: string; body: string } | null;
+          const asset = (name: string) => `/game/${name}.png`;
+
+          export function AshenGame() {
+            const canvasRef = useRef<HTMLCanvasElement>(null);
+            const gameRef = useRef({ map: "hamlet", player: { x: 27, y: 25 }, facing: "down", held: new Set<string>(), items: new Set<string>(), notice: null as Notice });
+            const [notice, setNotice] = useState<Notice>(null);
+            const [mapName, setMapName] = useState("Пепельная весь");
+            const [inventory, setInventory] = useState(0);
+            const [paused, setPaused] = useState(false);
+
+            useEffect(() => {
+              const canvas = canvasRef.current;
+              const ctx = canvas?.getContext("2d");
+              if (!canvas || !ctx) return;
+              const state = gameRef.current;
+              const images = new Map<string, HTMLImageElement>();
+              const getImage = (name: string) => {
+                if (!images.has(name)) {
+                  const img = new Image();
+                  img.src = asset(name);
+                  images.set(name, img);
+                }
+                return images.get(name)!;
+              };
+              let frame = 0;
+              let raf = 0;
+              let last = 0;
+              const draw = (time: number) => {
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const width = canvas.clientWidth;
+                const height = canvas.clientHeight;
+                if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+                  canvas.width = Math.round(width * dpr);
+                  canvas.height = Math.round(height * dpr);
+                }
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                ctx.imageSmoothingEnabled = false;
+                const map: MapDef = MAPS[state.map] || MAPS.hamlet;
+                const scale = Math.max(1, Math.min(width / 13, height / 9));
+                const viewW = width / scale;
+                const viewH = height / scale;
+                const left = Math.max(0, Math.min(map.w - viewW, state.player.x - viewW / 2));
+                const top = Math.max(0, Math.min(map.h - viewH, state.player.y - viewH / 2));
+                ctx.fillStyle = "#111318";
+                ctx.fillRect(0, 0, width, height);
+                for (let y = Math.floor(top); y < Math.min(map.h, Math.ceil(top + viewH)); y++) {
+                  for (let x = Math.floor(left); x < Math.min(map.w, Math.ceil(left + viewW)); x++) {
+                    const tile = map.tiles[y]?.[x] ?? 0;
+                    const img = getImage(`tile_${tile}`);
+                    const dx = (x - left) * scale, dy = (y - top) * scale;
+                    if (img.complete && img.naturalWidth) ctx.drawImage(img, dx, dy, scale + 1, scale + 1);
+                    else {
+                      ctx.fillStyle = tile === 6 ? "#263b3b" : tile === 9 || tile === 11 ? "#48413a" : tile === 3 ? "#79664c" : "#4d5941";
+                      ctx.fillRect(dx, dy, scale + 1, scale + 1);
+                    }
+                  }
+                }
+                const visible = map.spawns.filter(s => !state.items.has(s.id) && s.x >= left - 1 && s.x <= left + viewW + 1 && s.y >= top - 1 && s.y <= top + viewH + 1);
+                const drawSprite = (s: Spawn) => {
+                  const sprite = s.sprite || (s.kind === "npc" ? s.npc : s.kind === "shade" ? "shade" : s.kind === "pickup" ? s.item : s.kind === "prop" ? "prop_" + s.sprite : "");
+                  if (!sprite) return;
+                  const file = s.kind === "npc" ? "npc_" + (s.npc || sprite) : s.kind === "pickup" ? "item_" + sprite : s.kind === "shade" ? "shade" : s.kind === "prop" ? (["tree","bush","lamp","barrel","crate","well","sign"].includes(sprite) ? "prop_" + sprite : "furn_" + sprite) : s.kind === "chest" ? "prop_chest" : "prop_" + sprite;
+                  const img = getImage(file);
+                  if (img.complete && img.naturalWidth) ctx.drawImage(img, (s.x-left-0.25)*scale, (s.y-top-0.55)*scale, scale*1.5, scale*1.5);
+                };
+                visible.filter(s => s.y <= state.player.y).forEach(drawSprite);
+                const hero = getImage("hero");
+                const px = (state.player.x-left-0.25)*scale, py = (state.player.y-top-0.55)*scale;
+                if (hero.complete && hero.naturalWidth) ctx.drawImage(hero, px, py, scale*1.5, scale*1.5);
+                else { ctx.fillStyle="#e4b15a"; ctx.fillRect(px+scale*.25,py+scale*.2,scale,scale); }
+                visible.filter(s => s.y > state.player.y).forEach(drawSprite);
+                const darkness = ctx.createRadialGradient(width/2,height/2,Math.min(width,height)*.12,width/2,height/2,Math.max(width,height)*.72);
+                darkness.addColorStop(0,"rgba(4,5,8,0.02)");
+                darkness.addColorStop(1,"rgba(4,5,8,0.68)");
+                ctx.fillStyle = darkness;
+                ctx.fillRect(0,0,width,height);
+                frame++;
+                if (time - last > 16) last = time;
+                raf = requestAnimationFrame(draw);
+              };
+              const keyDown = (e: KeyboardEvent) => {
+                const key = e.key.toLowerCase();
+                if (["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d"," "].includes(key)) e.preventDefault();
+                state.held.add(key);
+                if (key === "e" || key === " " || key === "enter") interact();
+              };
+              const keyUp = (e: KeyboardEvent) => state.held.delete(e.key.toLowerCase());
+              const move = window.setInterval(() => {
+                if (paused || state.notice) return;
+                const keys = state.held;
+                let dx = 0, dy = 0;
+                if (keys.has("arrowup") || keys.has("w")) dy--;
+                if (keys.has("arrowdown") || keys.has("s")) dy++;
+                if (keys.has("arrowleft") || keys.has("a")) dx--;
+                if (keys.has("arrowright") || keys.has("d")) dx++;
+                if (!dx && !dy) return;
+                if (Math.abs(dx) > Math.abs(dy)) state.facing = dx > 0 ? "right" : "left";
+                else state.facing = dy > 0 ? "down" : "up";
+                const map = MAPS[state.map];
+                const nx = Math.max(1, Math.min(map.w-2, state.player.x + dx*.13));
+                const ny = Math.max(1, Math.min(map.h-2, state.player.y + dy*.13));
+                const tx = Math.round(nx), ty = Math.round(ny);
+                if (!tileSolid(map.tiles[ty]?.[tx] ?? 9,tx,ty,map,false) && !map.spawns.some(s => s.solid && Math.abs(s.x-nx)<.65 && Math.abs(s.y-ny)<.65)) {
+                  state.player = {x:nx,y:ny};
+                }
+              }, 32);
+              window.addEventListener("keydown", keyDown);
+              window.addEventListener("keyup", keyUp);
+              window.addEventListener("blur", () => state.held.clear());
+              raf = requestAnimationFrame(draw);
+              return () => { cancelAnimationFrame(raf); clearInterval(move); window.removeEventListener("keydown",keyDown); window.removeEventListener("keyup",keyUp); };
+            }, [paused]);
+
+            const showNotice = (title: string, body: string) => {
+              const value = {title,body};
+              gameRef.current.notice = value;
+              setNotice(value);
+            };
+            const interact = () => {
+              const state = gameRef.current;
+              const map: MapDef = MAPS[state.map] || MAPS.hamlet;
+              const near = (x: number,y: number) => Math.hypot(x-state.player.x,y-state.player.y) < 1.65;
+              const door = map.doors.find(d => near(d.x,d.y));
+              if (door) {
+                if (door.gate) { showNotice("Южные ворота","Три очага должны снова загореться. Пока проход закрыт."); return; }
+                state.map = door.to;
+                state.player = {x:door.sx,y:door.sy};
+                setMapName(MAPS[door.to].name);
+                return;
+              }
+              const target = map.spawns.find(s => near(s.x,s.y) && !state.items.has(s.id));
+              if (!target) { showNotice("Тишина","Ветер шевелит пепел. Здесь больше ничего не осталось."); return; }
+              if (target.kind === "pickup") {
+                state.items.add(target.id);
+                setInventory(state.items.size);
+                showNotice("Найдено", target.item === "doll" ? "Старая кукла. Кто-то очень ждал её возвращения." : target.item === "shard" ? "Осколок памяти. Он холодный, но светится." : "Ты подобрал важную вещь.");
+              } else if (target.kind === "npc") showNotice(target.npc === "lira" ? "Лира" : "Бренн", target.npc === "lira" ? "Не гаси фонарь. Тьма здесь помнит наши имена." : "Южные ворота закрыты. Ищи ответы в старых домах.");
+              else if (target.kind === "sign" || target.text) showNotice("Запись", target.text || "Старая надпись покрыта пылью.");
+              else if (target.kind === "shade") showNotice("Тень","Она растворяется в темноте. Лучше держаться света.");
+              else showNotice("Осмотр", "Старые вещи хранят следы прежних жителей.");
+            };
+            const press = (key: string, down: boolean) => {
+              if (down) gameRef.current.held.add(key); else gameRef.current.held.delete(key);
+            };
+
+            return (
+              <main className="game-root" style={{position:"fixed",inset:0,background:"#111318",color:"#efe6d6",fontFamily:"Georgia,serif",overflow:"hidden"}}>
+                <canvas ref={canvasRef} style={{width:"100%",height:"100%",display:"block"}} />
+                <header style={{position:"absolute",top:0,left:0,right:0,padding:"max(14px,env(safe-area-inset-top)) 18px 12px",display:"flex",justifyContent:"space-between",alignItems:"center",background:"linear-gradient(#111318dd,transparent)"}}>
+                  <div><div style={{fontSize:11,letterSpacing:4,color:"#d9a85a"}}>ASHEN</div><div style={{fontSize:18}}>{mapName}</div></div>
+                  <div style={{fontSize:12,color:"#d9c8a6",background:"#17191dcc",border:"1px solid #6c573b",borderRadius:20,padding:"8px 12px"}}>✦ {inventory} находок</div>
+                </header>
+                <div style={{position:"absolute",right:18,top:"42%",display:"grid",gridTemplateColumns:"48px 48px 48px",gap:5}} onContextMenu={e=>e.preventDefault()}>
+                  <span/><button onTouchStart={()=>press("arrowup",true)} onTouchEnd={()=>press("arrowup",false)} onMouseDown={()=>press("arrowup",true)} onMouseUp={()=>press("arrowup",false)} style={control}>▲</button><span/>
+                  <button onTouchStart={()=>press("arrowleft",true)} onTouchEnd={()=>press("arrowleft",false)} onMouseDown={()=>press("arrowleft",true)} onMouseUp={()=>press("arrowleft",false)} style={control}>◀</button>
+                  <button onTouchStart={()=>press("arrowdown",true)} onTouchEnd={()=>press("arrowdown",false)} onMouseDown={()=>press("arrowdown",true)} onMouseUp={()=>press("arrowdown",false)} style={control}>▼</button>
+                  <button onTouchStart={()=>press("arrowright",true)} onTouchEnd={()=>press("arrowright",false)} onMouseDown={()=>press("arrowright",true)} onMouseUp={()=>press("arrowright",false)} style={control}>▶</button>
+                </div>
+                <button onClick={interact} style={{position:"absolute",right:28,bottom:"max(34px,env(safe-area-inset-bottom))",width:76,height:76,borderRadius:"50%",border:"2px solid #d5a65b",background:"#241e18dd",color:"#f5d89d",fontSize:13,letterSpacing:1}}>ДЕЙСТВИЕ</button>
+                <div style={{position:"absolute",left:18,bottom:"max(24px,env(safe-area-inset-bottom))",fontSize:11,color:"#c4b79e",textShadow:"0 2px 4px #000"}}>WASD / стрелки · E — взаимодействие</div>
+                {notice && <div style={{position:"absolute",left:16,right:16,bottom:"max(118px,calc(env(safe-area-inset-bottom) + 108px))",padding:18,background:"#17191af2",border:"1px solid #9a7545",borderRadius:14,boxShadow:"0 10px 40px #0009"}}><div style={{color:"#e4b15a",fontSize:11,letterSpacing:3,marginBottom:8}}>{notice.title.toUpperCase()}</div><div style={{fontSize:15,lineHeight:1.5}}>{notice.body}</div><button onClick={()=>{gameRef.current.notice=null;setNotice(null)}} style={{marginTop:14,padding:"9px 20px",background:"#80603b",border:0,borderRadius:8,color:"#fff2d8"}}>Продолжить</button></div>}
+              </main>
+            );
+          }
+
+          const control: React.CSSProperties = {width:48,height:48,borderRadius:12,border:"1px solid #a68a60",background:"#191a1bd9",color:"#f0d7a5",fontSize:19,touchAction:"none"};
+          EOF
       - name: Inspect extracted game source
         run: |
           echo '--- src files ---'
