@@ -16,16 +16,30 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Check imported source
+        id: source
+        shell: bash
+        run: |
+          if [ -f package.json ] && [ -d src ] && [ -d public/game ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Ashen source archive has not been imported yet; APK build is not available."
+          fi
       - name: Set up Node.js
+        if: steps.source.outputs.ready == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - name: Install dependencies
+        if: steps.source.outputs.ready == 'true'
         run: npm ci
       - name: Build web app
+        if: steps.source.outputs.ready == 'true'
         run: npm run build:dev
       - name: Upload web build
+        if: steps.source.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ashen-web-dist
